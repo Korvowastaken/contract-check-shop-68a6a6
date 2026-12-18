@@ -1,7 +1,5 @@
-- Fix (R2): "the rest of what I paid back", "everything I paid", "what's left", "remaining balance", "all of it" now read as a full-balance request by keyword code, so no clarification is asked (C-R3-02). Refund = remaining.
-- Added test for this wording in tests/app.test.mjs (node --test tests/*.test.mjs).
-- R5: amounts parsed exactly; more than 2 decimals -> clarify, pending, no refund.
-- R7: store-credit wording handed to a person even when "refund" appears; "credit card" is not credit.
-- R11: related tickets compared; same intent -> merge, no refund/reply; uncertain -> pending review.
-- R14: failed refund -> unresolved reply, pending, attempts = 1 + max_transient_retries.
+- Fix (R3): if the message names an order id different from the one recorded on the ticket, no refund: reply explaining why, ticket pending (no silent switch, no question about which order). Ids are filtered to the recorded order's prefix and the ticket's own id is ignored.
+- If the recorded order is missing/unknown, the order in the text is still used as fallback (kit contract).
+- Earlier: R2 full-balance wording by keywords; R5 exact cents; R7 store credit -> person; R11 duplicates; R14 failure -> pending.
+- Test added in tests/app.test.mjs (node --test tests/).
 - Open: refund.settled payload fields unknown (uncorrelated settlements only reported in summary); currency conversion not handled.

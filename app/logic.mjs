@@ -77,6 +77,13 @@ function findOrderInText(text) {
   return m ? m[0] : null;
 }
 
+// All order-like ids in the text, with the ticket's own id removed; keeps the recorded order's prefix when known.
+function orderIdsInText(text, ticketId, recorded) {
+  const found = String(text || '').match(/\b[A-Z]{1,3}-\d{2,}\b/g) || [];
+  const prefix = recorded && /^[A-Z]{1,3}-/.test(recorded) ? recorded.split('-')[0] : null;
+  return [...new Set(found)].filter((x) => x !== ticketId && (prefix ? x.startsWith(prefix + '-') : !x.startsWith('T-')));
+}
+
 
 // R11: look at related tickets on the same order. Returns {canonical} | {uncertain} | {}
 async function checkDuplicates(ctx, id, orderId, tk, text) {
@@ -133,6 +140,14 @@ async function onTicket(delivery, ctx) {
     if (!order) {
       const alt = findOrderInText(text);
       if (alt && alt !== orderId) { const o2 = await readOrder(ctx, alt); if (o2) { order = o2; orderId = alt; } }
+    }
+    // R3: the message names a different order than the one recorded on the ticket -> review, no refund, no switching
+    if (order && orderId === (p.order_id || pick(tk, 'order_id'))) {
+      const others = orderIdsInText(text, id, orderId).filter((x) => x !== orderId);
+      if (others.length) {
+        await ctx.state.set(`done:${id}`, 'conflict');
+        return finish(ctx, id, 'conflict', `The order recorded on this ticket (${orderId}) does not match the order mentioned in your message (${others.join(', ')}). To avoid refunding the wrong order, no refund has been issued yet; a team member will review the ticket and follow up.`, PENDING, `R3, R8, R15, R17: order on ticket ${orderId} conflicts with message (${others.join(', ')}); pending review, no refund`);
+      }
     }
     if (!order) {
       await ctx.state.set(`done:${id}`, 'no-order');

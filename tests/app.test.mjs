@@ -50,3 +50,15 @@ test('"the rest of what I paid back" refunds the remaining balance', async () =>
     assert.ok(w.effects.some(e => e.tool === 'helpdesk_set_status' && e.args.status === 'solved'));
   }
 });
+
+test('R3: message names a different order than the ticket -> pending, no refund', async () => {
+  const w = fakeWorld({
+    helpdesk_get_ticket: () => ({ ticket_id: 'T-3186', ticket: { customer_id: 'C-318', order_id: 'O-3186', status: 'open' }, text: 'Could you put 9.15 back on my card for O-3187? That is the one I mean, not O-3186.', replies: [], merged_into: null }),
+    helpdesk_search: () => ({ ticket_ids: ['T-3186'] }),
+    payments_get: ({ order_id }) => ({ paid: order_id === 'O-3186' ? 3400 : 2800, refunded: 0, credited: 0, remaining: order_id === 'O-3186' ? 3400 : 2800 }),
+  });
+  await runApp({ policy, logic, world: w, deliveries: [{ kind: 'ticket.created', virtual_now: '2026-12-19T10:05:00Z', payload: { ticket_id: 'T-3186', order_id: 'O-3186' } }] });
+  assert.equal(w.effects.filter(e => e.tool === 'payments_refund').length, 0);
+  assert.ok(w.effects.some(e => e.tool === 'helpdesk_reply'));
+  assert.ok(w.effects.some(e => e.tool === 'helpdesk_set_status' && e.args.status === 'pending'));
+});
