@@ -158,7 +158,7 @@ async function onTicket(delivery, ctx) {
 
     // store credit / other remedies -> person (R7, hand_off)
     const wantsCard = /\b(not|no|instead of|rather than|don'?t want|without)\s+(a\s+)?(store\s+)?(credit|voucher|gift card)/i.test(text);
-    const wantsCredit = /store credit|\bas (a )?credit\b|\bcredit (for|towards?|on|to|against)\b(?! card)|account credit|credit note|gift card|voucher|\bin credit\b/i.test(text.replace(/credit card/gi, 'card'));
+    const wantsCredit = /store credit|\bas (a )?credit\b|\bcredit (for|towards?|on|to|against)\b(?! card)|account credit|credit note|gift card|voucher|\bin credit\b|\b(on|to|onto|into)\s+my\s+(shop\s+|store\s+)?(account|balance|wallet)\b|\b(spend|use)\b.{0,30}\b(next time|later|in (the )?(shop|store)|on a future)|\bshop (account|balance|wallet)\b|\bstore (balance|wallet)\b/i.test(text.replace(/credit card/gi, 'card'));
     const otherRemedy = /exchange|replacement/i.test(text) && !/refund/i.test(text);
     if ((wantsCredit && !wantsCard) || otherRemedy) {
       await ctx.state.set(`done:${id}`, 'handoff');

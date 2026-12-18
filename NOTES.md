@@ -1,3 +1,2 @@
-- Round 3: settlement now retries an outstanding post without the attempt budget (budget was spent on the ticket delivery), same key post:<ticket>; repeated settlement retries while still unposted.
-- Hedged duplicate wording ("might have asked already") with same amount -> review (R11), not merge.
-- Open: refund.settled payload fields unknown; currency conversion not handled.
+Round 4: store-credit wording ('put 12.50 on my shop account to spend next time') now hands to a person (R7), no refund, pending.
+Open: refund.settled payload fields unknown; currency conversion not handled.
