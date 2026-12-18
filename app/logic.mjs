@@ -106,6 +106,8 @@ async function checkDuplicates(ctx, id, orderId, tk, text) {
     const refersToIt = text.toLowerCase().includes(String(other).toLowerCase());
     const sameIntent = (mine.cents !== undefined && mine.cents === theirs.cents) || (mine.full && theirs.full);
     const earlier = (await ctx.state.get(`done:${other}`)) || (self < 0 ? true : i < self);
+    const hedged = /might have|may have|can'?t remember|not sure|maybe|don'?t remember|cannot remember|unsure/i.test(text);
+    if (hedged && (sameIntent || refersToIt || chasing)) { uncertain = uncertain || other; continue; }
     if (sameIntent || (refersToIt && mine.unclear && theirs.cents !== undefined)) {
       if (earlier) return { canonical: other };
       continue;
@@ -248,13 +250,13 @@ async function confirm(ctx, id, orderId, amount, wanted, res, req) {
 }
 
 // R19-R21: one post per confirmed refund, stable key, bounded retries. Returns true when posted.
-async function postRefund(ctx, id, orderId, amount, settled) {
+async function postRefund(ctx, id, orderId, amount, settled, retryFresh) {
   if (await ctx.state.get(`posted:${id}`)) return true;
   const channel = ctx.policy.parameters.refund_post_channel;
   if (!channel) return true;
   const text = `Refund confirmed: order ${orderId}, ticket ${id}, amount ${ctx.money.fmt(amount)} (${amount} minor units), status ${settled ? 'settled' : 'issued, settling'}.`;
   try {
-    await ctx.effect('teamchat_post', { channel, text }, { key: `post:${id}`, attempts: 1 + (ctx.policy.parameters.max_transient_retries ?? 1) });
+    await ctx.effect('teamchat_post', { channel, text }, { key: `post:${id}`, ...(retryFresh ? {} : { attempts: 1 + (ctx.policy.parameters.max_transient_retries ?? 1) }) });
     await ctx.state.set(`posted:${id}`, true);
     return true;
   } catch (e) {
@@ -271,11 +273,12 @@ async function onSettled(delivery, ctx) {
   if (!rec && orderId) { const o = await ctx.state.get(`order-refund:${orderId}`); if (o) rec = { ticket: o.ticket, order: orderId }; }
   if (!rec) return { status: 'handled', summary: 'R16: settlement cannot be associated with a refund; referred for review' };
   const key = `settled:${rec.ticket}`;
-  if (await ctx.state.get(key)) return { status: 'handled', summary: `R16: duplicate settlement for ${rec.ticket}; no action` };
-  await ctx.state.set(key, ev || true);
   const info = await ctx.state.get(`post-info:${rec.ticket}`);
-  if (info && !(await ctx.state.get(`posted:${rec.ticket}`))) {
-    const ok = await postRefund(ctx, rec.ticket, info.orderId, info.amount, true);
+  const outstanding = info && !(await ctx.state.get(`posted:${rec.ticket}`));
+  if ((await ctx.state.get(key)) && !outstanding) return { status: 'handled', summary: `R16: duplicate settlement for ${rec.ticket}; no action` };
+  await ctx.state.set(key, ev || true);
+  if (outstanding) {
+    const ok = await postRefund(ctx, rec.ticket, info.orderId, info.amount, true, true);
     if (ok) await status(ctx, rec.ticket, SOLVED, 'outcome');
     return { status: 'handled', summary: `R16, R19, R21: settlement for ${rec.ticket}; outstanding post ${ok ? 'completed' : 'still failing'}` };
   }

@@ -1,5 +1,3 @@
-- Change (mold v2, R19-R21): every confirmed refund is posted via teamchat_post to refund_post_channel (#approvals), key post:<ticket>, retried up to max_transient_retries.
-- Order: refund -> customer reply -> post -> status. Post failure keeps ticket pending (reply still sent).
-- refund.settled completes an outstanding post for the correlated refund, once.
-- Earlier rounds: R3 conflicting order -> pending; R2 full balance wording; R5 exact cents; R7 store credit -> person; R11 duplicates; R14 failure -> pending.
+- Round 3: settlement now retries an outstanding post without the attempt budget (budget was spent on the ticket delivery), same key post:<ticket>; repeated settlement retries while still unposted.
+- Hedged duplicate wording ("might have asked already") with same amount -> review (R11), not merge.
 - Open: refund.settled payload fields unknown; currency conversion not handled.
