@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fakeWorld, runApp } from '../kit/testing.mjs';
+import * as logic from '../app/logic.mjs';
+const policy = JSON.parse(fs.readFileSync(new URL('../app/policy.json', import.meta.url)));
+
+function world(text, remaining = 5000) {
+  return fakeWorld({
+    helpdesk_get_ticket: () => ({ ticket_id: 'T1', ticket: {}, text, replies: [], merged_into: null }),
+    payments_get: () => ({ order_id: 'O-1', paid: 5000, refunded: 5000 - remaining, credited: 0, remaining }),
+    helpdesk_search: () => ({ ticket_ids: ['T1'] }),
+  });
+}
+const d = [{ kind: 'ticket.created', virtual_now: '2026-12-18T00:00:00Z', payload: { ticket_id: 'T1', order_id: 'O-1' } }];
+
+test('happy path refunds requested amount and solves', async () => {
+  const w = world('Please refund $20.00 on my order');
+  const { outputs } = await runApp({ policy, logic, world: w, deliveries: d });
+  assert.equal(outputs[0].status, 'handled');
+  const r = w.effects.find(e => e.tool === 'payments_refund');
+  assert.equal(r.args.amount, 2000);
+  assert.ok(w.effects.some(e => e.tool === 'helpdesk_set_status' && e.args.status === 'solved'));
+});
+
+test('caps at remaining and resent ticket does not pay twice', async () => {
+  const w = world('refund $50.00', 3000);
+  await runApp({ policy, logic, world: w, deliveries: [...d, ...d] });
+  const rs = w.effects.filter(e => e.tool === 'payments_refund');
+  assert.equal(rs.length, 1);
+  assert.equal(rs[0].args.amount, 3000);
+});
+
+test('exhausted balance pays nothing; unknown kind rejected', async () => {
+  const w = world('refund $5.00', 0);
+  const { outputs } = await runApp({ policy, logic, world: w, deliveries: [...d, { kind: 'weird.kind', payload: {} }] });
+  assert.equal(w.effects.filter(e => e.tool === 'payments_refund').length, 0);
+  assert.equal(outputs[1].status, 'rejected');
+});

@@ -1,0 +1,6 @@
+- Wrote app/logic.mjs: ticket.created (R1-R15,R17), refund.settled (R16), approval.decided (no money, deduped), schedule.* handled, unknown kind rejected.
+- Refund = min(requested, cap% of paid, remaining); one payments_refund keyed refund:<ticket>; exceeds_remaining re-reads and retries once.
+- Duplicates: search by order, merge only when a prior ticket has same amount/full intent in state; otherwise distinct.
+- Tests in tests/app.test.mjs (run `node --test tests/*.test.mjs`).
+- Open: refund.settled payload fields unknown (matches refund_id/id or order_id); uncorrelated settlements are only reported in summary.
+- Open: amount parsing is regex + ctx.read fallback; currency conversion not handled.
