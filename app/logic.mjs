@@ -6,15 +6,36 @@ function pick(o, ...names) {
   return undefined;
 }
 
-// Parse a requested amount in cents from text (R2, R5). Returns {cents} | {full:true} | {unclear:true}
+// Exact conversion of a decimal string to cents (R5). Returns null when it cannot be represented in whole cents.
+function strToCents(raw) {
+  let t = String(raw).trim();
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+  else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.');
+  else if (/,/.test(t)) return null;
+  const m = t.match(/^(\d+)(?:\.(\d*))?$/);
+  if (!m) return null;
+  const frac = m[2] || '';
+  if (frac.length > 2 && /[1-9]/.test(frac.slice(2))) return null;
+  return Number(m[1]) * 100 + Number((frac + '00').slice(0, 2));
+}
+
+const NUM = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)';
+// Parse a requested amount from text (R2, R5). Returns {cents} | {full:true} | {unclear:true, precision?:true}
 function parseAmount(ctx, text) {
   const t = String(text || '');
-  const m = t.match(/(?:\$|usd\s*|€|£)\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:\$|usd|dollars?|eur|€)/i)
-    || t.match(/refund(?:\s+of)?\s+(\d+(?:\.\d{1,2})?)\b/i);
-  if (m) {
-    const raw = (m[1] || m[2] || m[3]).replace(',', '.');
-    const cents = ctx.money.toCents(Number(raw));
-    if (Number.isInteger(cents) && cents >= 0) return { cents };
+  const patterns = [
+    new RegExp('(?:\\$|usd\\s*|€|£)\\s*' + NUM, 'i'),
+    new RegExp(NUM + '\\s*(?:\\$|usd\\b|dollars?|eur\\b|€)', 'i'),
+    new RegExp('refund(?:ed)?(?:\\s+of)?\\s+' + NUM, 'i'),
+    new RegExp('(?<![-\\w.])' + NUM + '\\s*(?:back|refunded|returned)\\b', 'i'),
+    new RegExp('(?<![-\\w.,])(\\d+\\.\\d+)(?![\\w.])'),
+  ];
+  for (const re of patterns) {
+    const m = t.match(re);
+    if (!m) continue;
+    const cents = strToCents(m[1]);
+    if (cents === null) return { unclear: true, precision: true };
+    return { cents };
   }
   if (/\b(full|entire|whole|all of|everything|complete)\b.*\b(refund|order|amount|money)\b|\brefund\b.*\b(full|entire|whole|all)\b|\b(all|my) money back\b|\brefund (the )?order\b/i.test(t)) return { full: true };
   return { unclear: true };
@@ -55,6 +76,37 @@ function findOrderInText(text) {
   return m ? m[0] : null;
 }
 
+
+// R11: look at related tickets on the same order. Returns {canonical} | {uncertain} | {}
+async function checkDuplicates(ctx, id, orderId, tk, text) {
+  let ids = [];
+  try { const s = await ctx.call('helpdesk_search', { query: orderId }); ids = s.ticket_ids || []; } catch (e) { return {}; }
+  const self = ids.indexOf(id);
+  const mine = parseAmount(ctx, text);
+  const myCust = tk.customer || tk.customer_id || tk.email;
+  const chasing = /\b(again|same|chasing|duplicate|follow(ing)?[- ]up|already|still waiting|any update|previous)\b/i.test(text);
+  let uncertain = null;
+  for (const [i, other] of ids.entries()) {
+    if (other === id) continue;
+    let ot;
+    try { ot = await ctx.call('helpdesk_get_ticket', { ticket_id: other }); } catch (e) { continue; }
+    const otk = ot.ticket || ot;
+    if (ot.merged_into || otk.merged_into) continue;
+    const otherCust = otk.customer || otk.customer_id || otk.email;
+    if (myCust && otherCust && myCust !== otherCust) continue;
+    const theirs = parseAmount(ctx, ot.text || otk.text || '');
+    const refersToIt = text.toLowerCase().includes(String(other).toLowerCase());
+    const sameIntent = (mine.cents !== undefined && mine.cents === theirs.cents) || (mine.full && theirs.full);
+    const earlier = (await ctx.state.get(`done:${other}`)) || (self < 0 ? true : i < self);
+    if (sameIntent || (refersToIt && mine.unclear && theirs.cents !== undefined)) {
+      if (earlier) return { canonical: other };
+      continue;
+    }
+    if (refersToIt || (chasing && (theirs.cents !== undefined || theirs.full))) uncertain = uncertain || other;
+  }
+  return uncertain ? { uncertain } : {};
+}
+
 async function onTicket(delivery, ctx) {
   const p = delivery.payload || {};
   const id = p.ticket_id || p.ticket?.ticket_id;
@@ -87,40 +139,41 @@ async function onTicket(delivery, ctx) {
     }
 
     // store credit / other remedies -> person (R7, hand_off)
-    if (/store credit|gift card|voucher|exchange|replacement/i.test(text) && !/refund/i.test(text)) {
+    const wantsCard = /\b(not|no|instead of|rather than|don'?t want|without)\s+(a\s+)?(store\s+)?(credit|voucher|gift card)/i.test(text);
+    const wantsCredit = /store credit|\bas (a )?credit\b|\bcredit (for|towards?|on|to|against)\b(?! card)|account credit|credit note|gift card|voucher|\bin credit\b/i.test(text.replace(/credit card/gi, 'card'));
+    const otherRemedy = /exchange|replacement/i.test(text) && !/refund/i.test(text);
+    if ((wantsCredit && !wantsCard) || otherRemedy) {
       await ctx.state.set(`done:${id}`, 'handoff');
-      return finish(ctx, id, 'handoff', 'Thanks for your message. This request is outside our card refund process, so a team member will review it.', PENDING, `R7, R17: non-refund remedy for ${id}; handed to person`);
+      return finish(ctx, id, 'handoff', 'Thanks for your message. Store credit and other remedies are outside our card refund process, so a team member will review your request and follow up. No refund has been issued yet.', PENDING, `R7, R8, R15, R17: non-card remedy requested on ${id}; handed to person, no money moved`);
+    }
+
+    // R11: related tickets (before the amount, a chaser may carry no amount of its own)
+    const dup = await checkDuplicates(ctx, id, orderId, tk, text);
+    if (dup.canonical) {
+      await ctx.effect('helpdesk_merge', { ticket_id: id, into_ticket_id: dup.canonical }, { key: `merge:${id}` });
+      await ctx.state.set(`done:${id}`, 'duplicate');
+      return { status: 'handled', summary: `R11, R13, R17: ${id} is a confirmed duplicate of ${dup.canonical}; merged, no new refund, no reply on merged ticket` };
+    }
+    if (dup.uncertain) {
+      await ctx.state.set(`done:${id}`, 'dup-review');
+      return finish(ctx, id, 'dupreview', `We found another refund request on this order (${dup.uncertain}) and could not confirm whether this is the same request. A team member will review it before any further refund is issued.`, PENDING, `R11, R8, R15, R17: possible duplicate of ${dup.uncertain}; referred for review, no money moved`);
     }
 
     // R2, R5: amount (patterns first, then ctx.read)
     let req = parseAmount(ctx, text);
-    if (req.unclear) {
+    if (req.unclear && !req.precision) {
       const r = await ctx.read({ text, schema: { type: 'object', properties: { amount: { type: ['number', 'null'] }, full_order: { type: ['boolean', 'null'] } } }, instructions: 'Amount the customer asks to be refunded (in major currency units), or whether they ask for the full order refunded.' }).catch(() => null);
       if (r && typeof r.amount === 'number' && r.amount > 0) req = { cents: ctx.money.toCents(r.amount) };
       else if (r && r.full_order === true) req = { full: true };
     }
     if (req.unclear) {
       await ctx.state.set(`done:${id}`, 'unclear');
-      return finish(ctx, id, 'clarify', 'Could you tell us how much you would like refunded (or whether you want the full order refunded)?', PENDING, `R2, R5, R17: unclear amount for ${id}; asked customer, pending`);
+      const q = req.precision ? 'The amount you gave cannot be expressed exactly in cents. Could you confirm the exact amount you would like refunded (two decimal places at most)?' : 'Could you tell us how much you would like refunded (or whether you want the full order refunded)?';
+      return finish(ctx, id, 'clarify', q, PENDING, `R2, R5, R17: unclear amount for ${id}; asked customer, pending`);
     }
 
     // R11: duplicates, keyed by order
     return ctx.lock(`order:${orderId}`, async () => {
-      let canonical = null;
-      try {
-        const s = await ctx.call('helpdesk_search', { query: orderId });
-        for (const other of (s.ticket_ids || [])) {
-          if (other === id) continue;
-          const prior = await ctx.state.get(`refund:${other}`);
-          if (prior && (prior.full === !!req.full) && (req.full || prior.requested === req.cents)) { canonical = prior.canonical || other; break; }
-        }
-      } catch (e) { /* search failure: treat as distinct, balance recheck still protects (R12) */ }
-      if (canonical) {
-        await ctx.effect('helpdesk_merge', { ticket_id: id, into_ticket_id: canonical }, { key: `merge:${id}` });
-        await ctx.state.set(`done:${id}`, 'duplicate');
-        return { status: 'handled', summary: `R11, R17: ${id} duplicate of ${canonical}; merged, no new refund` };
-      }
-
       // R12: fresh balance
       order = (await readOrder(ctx, orderId)) || order;
       const cap = ctx.money.pct(order.paid, ctx.policy.parameters.paid_refund_cap_percent ?? 100);
@@ -150,7 +203,7 @@ async function onTicket(delivery, ctx) {
           }
         }
         await ctx.state.set(`done:${id}`, 'failed');
-        return finish(ctx, id, 'failed', 'We could not complete your refund automatically. A team member will review it and follow up.', PENDING, `R14, R17: refund failed for ${id} (${msg.slice(0, 80)}); handed to person`);
+        return finish(ctx, id, 'failed', `We could not confirm that your refund of ${ctx.money.fmt(amount)} went through, so it is unresolved for now. We have not issued any further refund; a team member will review it and follow up.`, PENDING, `R14, R17: refund failed for ${id} (${msg.slice(0, 80)}); handed to person`);
       }
       return confirm(ctx, id, orderId, amount, wanted, res, req);
     });

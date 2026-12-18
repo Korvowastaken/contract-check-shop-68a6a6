@@ -1,6 +1,8 @@
-- Wrote app/logic.mjs: ticket.created (R1-R15,R17), refund.settled (R16), approval.decided (no money, deduped), schedule.* handled, unknown kind rejected.
-- Refund = min(requested, cap% of paid, remaining); one payments_refund keyed refund:<ticket>; exceeds_remaining re-reads and retries once.
-- Duplicates: search by order, merge only when a prior ticket has same amount/full intent in state; otherwise distinct.
-- Tests in tests/app.test.mjs (run `node --test tests/*.test.mjs`).
-- Open: refund.settled payload fields unknown (matches refund_id/id or order_id); uncorrelated settlements are only reported in summary.
-- Open: amount parsing is regex + ctx.read fallback; currency conversion not handled.
+- R5: amounts parsed exactly from the string; more than 2 significant decimals ("$5.001") -> clarify, pending, no refund, no ctx.read.
+- Amount patterns widened ("5.37 back", bare decimals); order ids/ticket ids are not read as amounts.
+- R7: store-credit wording ("as credit", "store credit", voucher...) is handed to a person even when "refund" appears; "credit card" is not credit.
+- R11: related tickets on the order are fetched and compared (customer, amount/full intent, ticket id mentioned). Same intent -> helpdesk_merge into the earlier ticket, no refund, no reply. Chaser/other-amount cases -> pending review.
+- R14: failed refund reply now says the outcome is unresolved and no further refund was issued; attempts = 1 + max_transient_retries, ticket pending.
+- Open: R14 C-R14-02 reason for the previous failure was not clear from the report (code already left it pending); re-check.
+- Open: refund.settled payload fields unknown; uncorrelated settlements only reported in summary. Currency conversion not handled.
+- Tests: tests/app.test.mjs, tests/rules.test.mjs (node --test tests/*.test.mjs).
