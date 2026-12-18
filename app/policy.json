@@ -1,0 +1,29 @@
+{
+  "mold_version": 1,
+  "parameters": {
+    "paid_refund_cap_percent": 100,
+    "zero_amount_minor": 0,
+    "max_transient_retries": 1,
+    "approval_limit": null,
+    "refund_window": null
+  },
+  "guard": {
+    "approval_limit": null,
+    "money_tools": {
+      "payments_refund": "amount"
+    }
+  },
+  "money_unit": "cents",
+  "approval": {
+    "limit": null,
+    "inclusive_limit_needs_approval": false,
+    "channel": null,
+    "request_tool": null,
+    "decision_kind": null
+  },
+  "replies": {
+    "style": "Concise, polite and factual. Clearly state the refund amount and current outcome, explain any cap or failure, and request specific clarification when needed.",
+    "sign_off": null,
+    "cite_rules": false
+  }
+}
