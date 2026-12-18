@@ -57,7 +57,9 @@ export function createWorld({ url, token, log = () => {}, maxWaitMs = 45000 }) {
     return c;
   }
   // maxAttempts caps the tries of this one call (ctx.effect's `attempts` option); the error says how many were made.
-  async function call(tool, args = {}, { retry = true, maxAttempts = Infinity } = {}) {
+  // waitMs / maxDelayMs / retryInternal: the run's hand-off calls (mark_build_complete, report_change_live) keep trying
+  // through a Sim Hours outage, at most every 30 s (2026-12-18: seven 502s, then "internal ... try again", lost a build).
+  async function call(tool, args = {}, { retry = true, maxAttempts = Infinity, waitMs = maxWaitMs, maxDelayMs = 8000, retryInternal = false } = {}) {
     const start = Date.now();
     let delay = 500;
     for (let i = 0; ; i++) {
@@ -67,16 +69,16 @@ export function createWorld({ url, token, log = () => {}, maxWaitMs = 45000 }) {
         return parseResult(tool, r);
       } catch (e) {
         const isWorld = e instanceof WorldError;
-        const transient = isWorld ? e.transient : true; // transport failures are retried
+        const transient = isWorld ? (e.transient || (retryInternal && /"internal"|try again/i.test(String(e.message)))) : true; // transport failures are retried
         if (!isWorld) client = null;
         log('world.error', { tool, attempt: i + 1, transient, error: String(e?.message || e).slice(0, 300) });
-        if (!retry || !transient || i + 1 >= maxAttempts || Date.now() - start + delay > maxWaitMs) {
+        if (!retry || !transient || i + 1 >= maxAttempts || Date.now() - start + delay > waitMs) {
           const err = isWorld ? e : new WorldError(tool, String(e?.message || e), transient);
           err.attempts = i + 1;
           throw err;
         }
         await new Promise(r => setTimeout(r, delay));
-        delay = Math.min(delay * 2, 8000);
+        delay = Math.min(delay * 2, maxDelayMs);
       }
     }
   }

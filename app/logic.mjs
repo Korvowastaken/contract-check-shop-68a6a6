@@ -236,7 +236,30 @@ async function confirm(ctx, id, orderId, amount, wanted, res, req) {
   if (!req.full && amount < wanted) text += ` You asked for ${ctx.money.fmt(wanted)}, but we can refund at most the amount paid and still available, so ${ctx.money.fmt(amount)} was issued.`;
   await ctx.state.set(`done:${id}`, 'refunded');
   await ctx.state.set(`notified:${id}`, true);
-  return finish(ctx, id, 'outcome', text, SOLVED, `R4, R7, R15, R17: refunded ${ctx.money.fmt(amount)} on ${orderId} for ${id}`);
+  await ctx.state.set(`post-info:${id}`, { orderId, amount, settled });
+  await reply(ctx, id, 'outcome', text);
+  const posted = await postRefund(ctx, id, orderId, amount, settled);
+  if (!posted) {
+    await status(ctx, id, PENDING, 'outcome');
+    return { status: 'handled', summary: `R4, R7, R15, R19, R21, R17: refunded ${ctx.money.fmt(amount)} on ${orderId} for ${id}; post to team chat unresolved, ticket pending for review` };
+  }
+  await status(ctx, id, SOLVED, 'outcome');
+  return { status: 'handled', summary: `R4, R7, R15, R19, R20, R17: refunded ${ctx.money.fmt(amount)} on ${orderId} for ${id}; posted in ${ctx.policy.parameters.refund_post_channel}` };
+}
+
+// R19-R21: one post per confirmed refund, stable key, bounded retries. Returns true when posted.
+async function postRefund(ctx, id, orderId, amount, settled) {
+  if (await ctx.state.get(`posted:${id}`)) return true;
+  const channel = ctx.policy.parameters.refund_post_channel;
+  if (!channel) return true;
+  const text = `Refund confirmed: order ${orderId}, ticket ${id}, amount ${ctx.money.fmt(amount)} (${amount} minor units), status ${settled ? 'settled' : 'issued, settling'}.`;
+  try {
+    await ctx.effect('teamchat_post', { channel, text }, { key: `post:${id}`, attempts: 1 + (ctx.policy.parameters.max_transient_retries ?? 1) });
+    await ctx.state.set(`posted:${id}`, true);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 async function onSettled(delivery, ctx) {
@@ -250,6 +273,12 @@ async function onSettled(delivery, ctx) {
   const key = `settled:${rec.ticket}`;
   if (await ctx.state.get(key)) return { status: 'handled', summary: `R16: duplicate settlement for ${rec.ticket}; no action` };
   await ctx.state.set(key, ev || true);
+  const info = await ctx.state.get(`post-info:${rec.ticket}`);
+  if (info && !(await ctx.state.get(`posted:${rec.ticket}`))) {
+    const ok = await postRefund(ctx, rec.ticket, info.orderId, info.amount, true);
+    if (ok) await status(ctx, rec.ticket, SOLVED, 'outcome');
+    return { status: 'handled', summary: `R16, R19, R21: settlement for ${rec.ticket}; outstanding post ${ok ? 'completed' : 'still failing'}` };
+  }
   return { status: 'handled', summary: `R16: settlement recorded for ${rec.ticket}; no new refund or notice` };
 }
 

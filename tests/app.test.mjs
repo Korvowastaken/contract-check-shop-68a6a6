@@ -62,3 +62,12 @@ test('R3: message names a different order than the ticket -> pending, no refund'
   assert.ok(w.effects.some(e => e.tool === 'helpdesk_reply'));
   assert.ok(w.effects.some(e => e.tool === 'helpdesk_set_status' && e.args.status === 'pending'));
 });
+
+test('every refund is posted once in #approvals', async () => {
+  const w = world('Please refund $20.00 on my order');
+  await runApp({ policy, logic, world: w, deliveries: [...d, ...d] });
+  const posts = w.effects.filter(e => e.tool === 'teamchat_post');
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].args.channel, /approvals/);
+  assert.match(posts[0].args.text, /O-1/);
+});

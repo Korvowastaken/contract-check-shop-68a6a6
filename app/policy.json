@@ -1,11 +1,12 @@
 {
-  "mold_version": 1,
+  "mold_version": 2,
   "parameters": {
     "paid_refund_cap_percent": 100,
     "zero_amount_minor": 0,
     "max_transient_retries": 1,
     "approval_limit": null,
-    "refund_window": null
+    "refund_window": null,
+    "refund_post_channel": "#approvals"
   },
   "guard": {
     "approval_limit": null,

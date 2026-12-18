@@ -1,5 +1,5 @@
-- Fix (R3): if the message names an order id different from the one recorded on the ticket, no refund: reply explaining why, ticket pending (no silent switch, no question about which order). Ids are filtered to the recorded order's prefix and the ticket's own id is ignored.
-- If the recorded order is missing/unknown, the order in the text is still used as fallback (kit contract).
-- Earlier: R2 full-balance wording by keywords; R5 exact cents; R7 store credit -> person; R11 duplicates; R14 failure -> pending.
-- Test added in tests/app.test.mjs (node --test tests/).
-- Open: refund.settled payload fields unknown (uncorrelated settlements only reported in summary); currency conversion not handled.
+- Change (mold v2, R19-R21): every confirmed refund is posted via teamchat_post to refund_post_channel (#approvals), key post:<ticket>, retried up to max_transient_retries.
+- Order: refund -> customer reply -> post -> status. Post failure keeps ticket pending (reply still sent).
+- refund.settled completes an outstanding post for the correlated refund, once.
+- Earlier rounds: R3 conflicting order -> pending; R2 full balance wording; R5 exact cents; R7 store credit -> person; R11 duplicates; R14 failure -> pending.
+- Open: refund.settled payload fields unknown; currency conversion not handled.
