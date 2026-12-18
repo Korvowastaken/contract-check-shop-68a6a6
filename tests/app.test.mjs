@@ -37,3 +37,16 @@ test('exhausted balance pays nothing; unknown kind rejected', async () => {
   assert.equal(w.effects.filter(e => e.tool === 'payments_refund').length, 0);
   assert.equal(outputs[1].status, 'rejected');
 });
+
+test('"the rest of what I paid back" refunds the remaining balance', async () => {
+  for (const text of ["I'd like the rest of what I paid back.", 'please give me everything I paid back']) {
+    const w = fakeWorld({
+      helpdesk_get_ticket: () => ({ ticket_id: 'T6', ticket: { order_id: 'O6', status: 'open' }, text, replies: 0, merged_into: null }),
+      helpdesk_search: () => ({ ticket_ids: ['T6'] }),
+      payments_get: () => ({ paid: 3500, refunded: 1275, credited: 0, remaining: 2225 }),
+    });
+    await runApp({ policy, logic, world: w, deliveries: [{ kind: 'ticket.created', virtual_now: '2026-01-05T09:00:00Z', payload: { ticket_id: 'T6', order_id: 'O6' } }] });
+    assert.equal(w.effects.find(e => e.tool === 'payments_refund').args.amount, 2225);
+    assert.ok(w.effects.some(e => e.tool === 'helpdesk_set_status' && e.args.status === 'solved'));
+  }
+});

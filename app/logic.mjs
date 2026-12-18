@@ -37,6 +37,7 @@ function parseAmount(ctx, text) {
     if (cents === null) return { unclear: true, precision: true };
     return { cents };
   }
+  if (/\b(the rest|the remainder|remaining (balance|amount|money)|what(?:'s| is) left|(everything|all|whatever|what|the rest of what) (that )?i (have )?(paid|spent))\b|\b(paid|spent)\b.{0,25}\bback\b|\bback\b.{0,25}\b(everything|all|the rest)\b|\ball of it\b/i.test(t)) return { full: true };
   if (/\b(full|entire|whole|all of|everything|complete)\b.*\b(refund|order|amount|money)\b|\brefund\b.*\b(full|entire|whole|all)\b|\b(all|my) money back\b|\brefund (the )?order\b/i.test(t)) return { full: true };
   return { unclear: true };
 }

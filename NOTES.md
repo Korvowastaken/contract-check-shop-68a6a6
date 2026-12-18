@@ -1,8 +1,7 @@
-- R5: amounts parsed exactly from the string; more than 2 significant decimals ("$5.001") -> clarify, pending, no refund, no ctx.read.
-- Amount patterns widened ("5.37 back", bare decimals); order ids/ticket ids are not read as amounts.
-- R7: store-credit wording ("as credit", "store credit", voucher...) is handed to a person even when "refund" appears; "credit card" is not credit.
-- R11: related tickets on the order are fetched and compared (customer, amount/full intent, ticket id mentioned). Same intent -> helpdesk_merge into the earlier ticket, no refund, no reply. Chaser/other-amount cases -> pending review.
-- R14: failed refund reply now says the outcome is unresolved and no further refund was issued; attempts = 1 + max_transient_retries, ticket pending.
-- Open: R14 C-R14-02 reason for the previous failure was not clear from the report (code already left it pending); re-check.
-- Open: refund.settled payload fields unknown; uncorrelated settlements only reported in summary. Currency conversion not handled.
-- Tests: tests/app.test.mjs, tests/rules.test.mjs (node --test tests/*.test.mjs).
+- Fix (R2): "the rest of what I paid back", "everything I paid", "what's left", "remaining balance", "all of it" now read as a full-balance request by keyword code, so no clarification is asked (C-R3-02). Refund = remaining.
+- Added test for this wording in tests/app.test.mjs (node --test tests/*.test.mjs).
+- R5: amounts parsed exactly; more than 2 decimals -> clarify, pending, no refund.
+- R7: store-credit wording handed to a person even when "refund" appears; "credit card" is not credit.
+- R11: related tickets compared; same intent -> merge, no refund/reply; uncertain -> pending review.
+- R14: failed refund -> unresolved reply, pending, attempts = 1 + max_transient_retries.
+- Open: refund.settled payload fields unknown (uncorrelated settlements only reported in summary); currency conversion not handled.
